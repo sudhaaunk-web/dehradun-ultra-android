@@ -1,5 +1,5 @@
-const cacheName = "dehradun-ultra-app-v1";
-const assets = ["index.html","app.js","mobile.js","style.css","manifest.webmanifest","icon-192.png","icon-512.png"];
+const cacheName = "dehradun-ultra-app-v2";
+const assets = ["index.html","app.js?v=2","mobile.js","style.css?v=2","manifest.webmanifest","icon-192.png","icon-512.png"];
 const shell = path => new URL(path,self.registration.scope).href;
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets.map(shell))));

@@ -6,7 +6,15 @@ const key = "dehradun50k-v1";
 const days = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
 const types = ["Rest","Intervals","Strength","Easy run","Threshold","Long run","Race"];
 const defaults = [0,1,2,3,0,4,5];
-const views = ["Weekly plan","Weekly summary","Long runs","Recovery","Taper","Race day"];
+const screens = [
+  {path:"plan",label:"Plan",title:"Weekly plan"},
+  {path:"log",label:"Log",title:"Workout log"},
+  {path:"progress",label:"Progress",title:"Long-run progress"},
+  {path:"recovery",label:"Recovery",title:"Recovery"},
+  {path:"taper",label:"Taper",title:"Taper"},
+  {path:"race",label:"Race",title:"Race day"},
+  {path:"settings",title:"Settings"}
+];
 const checks = ["Confirm 50K start time, cutoff and any intermediate gates with Thrill Zone","Confirm bib pickup and travel to Hotel JSR Inn","Review the latest route and aid station locations","Pack tested shoes, socks, vest and anti-chafe supplies","Pack tested fuel, fluids and backup supplies","Charge watch and plan elapsed-time alerts","Set a climb, descent and aid-stop strategy"];
 const empty = () => ({workouts:[],weeks:{},schedule:[...defaults],second:"none",cutoff:540,pace:"9:30",stops:20,checks:[]});
 let data;
@@ -33,7 +41,8 @@ const clock = value => {
 };
 const raceWeek = monday(race);
 let week = monday(today());
-let tab = 0;
+const currentScreen = () => Math.max(0,screens.findIndex(screen=>"#"+screen.path===location.hash));
+let tab = currentScreen();
 
 function save() { localStorage.setItem(key,JSON.stringify(data)); render(); }
 const rowsFor = date => sorted(data.workouts.filter(row=>monday(row.date)===date));
@@ -105,11 +114,12 @@ function planView(current,plan) {
     if(data.second===String(i)&&plan.strength&&scheduled===3&&data.schedule.filter(type=>type===2).length<2&&date<race) note += " Optional Strength B · light step-ups, calf raises and core if recovered.";
     const logged = current.rows.filter(row=>row.date===date);
     const disabled = date>today()?"disabled":"";
-    return [`<strong>${label}</strong><br><small>${pretty(date)}</small>`,`<strong>${title}</strong><br><small>${note}</small>`,logged.length?`${logged.length} logged <button class="quiet" data-action="log" data-date="${date}" data-type="${scheduled}">Add</button>`:`<button class="quiet" data-action="log" data-date="${date}" data-type="${scheduled}" ${disabled}>Log</button>`];
+    const action = logged.length?`${logged.length} logged <button class="quiet" data-action="log" data-date="${date}" data-type="${scheduled}">Add</button>`:`<button class="quiet" data-action="log" data-date="${date}" data-type="${scheduled}" ${disabled}>Log</button>`;
+    return `<li class="schedule-day"><div><strong>${label}</strong><br><small>${pretty(date)}</small></div><div><strong>${title}</strong><p>${note}</p></div><div class="day-action">${action}</div></li>`;
   });
   const observed = plan.latestRun;
   const latest = observed ? card("Latest logged run",`<p>${pretty(observed.date)} · ${esc(observed.km)} km${observed.pace?" · "+esc(observed.pace)+"/km":""}${observed.hr?" · "+esc(observed.hr)+" bpm":""} · ${esc(observed.effort)} effort</p>`) : "";
-  return flag(plan)+`<div class="two">`+card("Training schedule",table(["Day","Session","Log"],rows))+
+  return flag(plan)+`<div class="two">`+card("Training schedule",`<ol class="schedule-list">${rows.join("")}</ol>`)+
     "<aside>"+latest+card("Road and hills",`<ul class="list"><li>Build on rolling paved roads before adding sustained climbs similar to Kimadi Road.</li><li>Keep effort steady uphill and practice purposeful walking on steeper grades.</li><li>Ease into descents with short, controlled steps. Keep downhill work light when sore.</li><li>Use either Tuesday intervals or short uphill reps when recovered. If Sunday is hilly, keep Saturday easy.</li></ul><a href="https://www.thrillzone.in/dehradun-ultra-run.html">Thrill Zone race page</a>`)+"</aside></div>";
 }
 function summaryView(current) {
@@ -151,17 +161,22 @@ function raceView() {
   card("Race-day checklist",checks.map((item,i)=>`<label class="check"><input type="checkbox" data-check="${i}" ${data.checks.includes(i)?"checked":""}> ${item}</label>`).join(""));
 }
 function render() {
-  const remaining = diff(race,today());
-  $("count").textContent = Math.max(0,remaining);
-  $("countLabel").textContent = remaining>0?"DAYS TO RACE":remaining===0?"RACE DAY":"RACE COMPLETE";
-  $("tabs").innerHTML = views.map((label,i)=>`<button data-action="tab" data-index="${i}" ${tab===i?'aria-current="page"':""}>${label}</button>`).join("");
+  const screen = screens[tab];
+  document.title = screen.title+" | Dehradun Ultra 50K";
+  for (const link of $("tabs").children) {
+    if(link.hash==="#"+screen.path) link.setAttribute("aria-current","page");
+    else link.removeAttribute("aria-current");
+  }
+  $("settings").hidden = screen.path!=="settings";
   const current = summary(week);
   const plan = assessment(week);
   const weekControl = tab<2?`<div class="actions"><button class="quiet" data-action="prev">Previous week</button><label>Week of <input id="pick" type="date" value="${week}"></label><button class="quiet" data-action="next">Next week</button></div>`:"";
   const actions = tab<2?`<div class="actions"><button class="quiet" data-action="check">Weekly check-in</button>${tab===0?'<button class="quiet" data-action="schedule">Edit schedule</button>':""}</div>`:"";
-  const header = `<div class="toolbar"><h2>${views[tab]}${tab<2?` · ${pretty(week)}–${pretty(add(week,6))}`:""}</h2>${weekControl}${actions}</div>`;
+  const header = `<div class="toolbar"><h1 id="screenTitle" tabindex="-1">${screen.title}${tab<2?` · ${pretty(week)}–${pretty(add(week,6))}`:""}</h1>${weekControl}${actions}</div>`;
   const metrics = `<div class="grid">${metric("Weekly mileage",`${current.volume} km`,plan.halt?"Training paused":plan.volume===null?"Awaiting a recent baseline":`Suggested ceiling ${plan.volume} km`)}${metric("Long run",`${current.long} km`,"Farthest logged this week")}${metric("Strength",current.strength,"Sessions logged this week")}${metric("Race readiness",esc(current.info.rating||"Unrated"),"Weekly self-assessment")}</div>`;
-  const contents = [()=>metrics+planView(current,plan),()=>metrics+summaryView(current),longView,()=>recoveryView(assessment(monday(today()))),taperView,raceView];
+  const contents = [()=>planView(current,plan),()=>metrics+summaryView(current),longView,()=>recoveryView(assessment(monday(today()))),taperView,
+    ()=>card("Dehradun Ultra 50K",`<p>14 March 2027 · Kimadi Road, Dehradun</p><p>${diff(race,today())>0?diff(race,today())+" days to race":diff(race,today())===0?"Race day":"Race date has passed"}</p>`)+raceView(),
+    ()=>""];
   $("view").innerHTML = header+contents[tab]();
 }
 const recoveryValues = ["Unknown","Good","Fair","Poor"];
@@ -205,7 +220,7 @@ function workout(existing, date, type) {
       data.workouts = data.workouts.filter(old=>old.id!==row.id);
       data.workouts.push(row);
       week = monday(row.date);
-      tab = 1;
+      if(location.hash!=="#log") location.hash = "log";
     },existing?`<button type="button" class="quiet danger" data-action="delete" data-id="${esc(item.id)}">Delete workout</button>`:"");
 }
 function checkIn() {
@@ -243,9 +258,8 @@ function raceEditor() {
 document.addEventListener("click",event=>{
   const button = event.target.closest("[data-action]");
   if(!button||button.disabled) return;
-  const {action,index,date,type,id} = button.dataset;
+  const {action,date,type,id} = button.dataset;
   switch(action) {
-    case "tab": tab=n(index); render(); $("tabs").children[tab].focus(); break;
     case "prev": week=add(week,-7); render(); $("view").querySelector('[data-action="prev"]').focus(); break;
     case "next": week=add(week,7); render(); $("view").querySelector('[data-action="next"]').focus(); break;
     case "log": workout(null,date>today()?today():date,n(type)); break;
@@ -299,4 +313,12 @@ $("import").onchange = async event=>{
     $("backupStatus").textContent="Could not import this file. Choose a tracker backup.";
   } finally { input.value=""; }
 };
+$("tabs").innerHTML = screens.filter(screen=>screen.label)
+  .map(screen=>`<a href="#${screen.path}">${screen.label}</a>`).join("");
+window.addEventListener("hashchange",()=>{
+  tab=currentScreen();
+  render();
+  window.scrollTo(0,0);
+  $("screenTitle").focus({preventScroll:true});
+});
 render();
