@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Training log and adaptive weekly planner for the Dehradun Ultra 50K."><title>Dehradun Ultra 50K | Training Dashboard</title><meta name="theme-color" content="#111714"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><script defer src="mobile.js"></script><link rel="stylesheet" href="style.css"><script defer src="app.js"></script></head>
+<body><header><div class="brand"><span class="mark">50K</span><div>DEHRADUN ULTRA<small>TRAINING DASHBOARD</small></div></div><div class="actions header-actions"><button class="quiet" id="install" hidden>Install app</button><button id="log">Log workout</button></div></header>
+<main><section class="hero"><div><p class="eyebrow">14 MAR 2027 · KIMADI ROAD, DEHRADUN</p><h1>Dehradun Ultra <em>50K</em></h1><p>Road endurance, controlled climbs, and a finish inside the cutoff.</p></div><div class="count"><strong id="count"></strong><span id="countLabel">DAYS TO RACE</span></div></section>
+<nav id="tabs" aria-label="Training views"></nav>
+<div id="view"></div>
+<footer>Training data is saved on this device. <button class="quiet" id="githubBackup">GitHub backup</button> <button class="quiet" id="backup">Export backup</button> <label class="import">Import backup<input type="file" id="import" accept="application/json"></label> <span id="backupStatus" role="status"></span></footer>
+</main>
+<dialog id="githubDialog" aria-labelledby="githubTitle">
+<form id="githubForm" autocomplete="off">
+<h2 id="githubTitle">Private GitHub backup</h2>
+<p>Back up or restore your training log using a private repository. Each backup includes all training notes and settings. Restoring replaces this device’s log.</p>
+<div class="fields">
+<label class="wide">Private repository (owner/repo)<input name="repo" required pattern="[A-Za-z0-9-]+/[A-Za-z0-9_.-]+" placeholder="username/training-data"></label>
+<label class="wide">Fine-grained GitHub token<input name="token" type="password" autocomplete="off" required></label>
+</div>
+<p class="muted">Limit the token to the private data repository with Contents read and write access. Enter it each time you open this dialog.</p>
+<div class="actions"><button type="submit" value="upload">Back up to GitHub</button><button type="submit" value="restore" class="quiet">Restore from GitHub</button><button type="button" id="closeGitHub" class="quiet">Close</button></div>
+<p id="githubStatus" role="status" aria-live="polite"></p>
+</form>
+</dialog><dialog id="modal"><form id="editor"></form></dialog></body></html>
