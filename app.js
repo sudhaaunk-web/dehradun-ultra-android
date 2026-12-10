@@ -9,7 +9,7 @@ const defaults = [0,1,2,3,0,4,5];
 const screens = [
   {path:"plan",label:"Plan",title:"Weekly plan"},
   {path:"log",label:"Log",title:"Workout log"},
-  {path:"progress",label:"Progress",title:"Long-run progress"},
+  {path:"progress",label:"Progress",title:"Training progress"},
   {path:"recovery",label:"Recovery",title:"Recovery"},
   {path:"taper",label:"Taper",title:"Taper"},
   {path:"race",label:"Race",title:"Race day"},
@@ -101,6 +101,7 @@ function table(head,rows) {
 }
 function planView(current,plan) {
   const descriptions = ["Rest and recover.","Warm up, then run 4 × 2 min at controlled effort with easy jog recoveries. Cool down.","Strength A · controlled split squat or reverse lunge, hinge, calf raises and core.","Conversational effort. Use a flatter road if your legs feel heavy.","Warm up, then run 2 × 8 min at comfortably hard effort with 3 min easy. Cool down.","Easy time on feet. Rehearse fueling and walking steep climbs.","50 km on Kimadi Road."];
+  let todayCard = "";
   const rows = days.map((label,i)=>{
     const date = add(week,i);
     const scheduled = date===race&& !plan.halt ? 6 : data.schedule[i];
@@ -115,24 +116,49 @@ function planView(current,plan) {
     const logged = current.rows.filter(row=>row.date===date);
     const disabled = date>today()?"disabled":"";
     const action = logged.length?`${logged.length} logged <button class="quiet" data-action="log" data-date="${date}" data-type="${scheduled}">Add</button>`:`<button class="quiet" data-action="log" data-date="${date}" data-type="${scheduled}" ${disabled}>Log</button>`;
-    return `<li class="schedule-day"><div><strong>${label}</strong><br><small>${pretty(date)}</small></div><div><strong>${title}</strong><p>${note}</p></div><div class="day-action">${action}</div></li>`;
+    if(date===today()) {
+      const label = logged.length ? "Log another workout" : "Log today's workout";
+      todayCard = `<section class="card today-card"><small>Today · ${pretty(date)}</small><h2>${title}</h2><p>${note}</p><div class="actions"><button data-action="log" data-date="${date}" data-type="${scheduled}">${label}</button>${logged.length?`<small>${logged.length} logged today</small>`:""}</div></section>`;
+    }
+    return `<li class="schedule-day ${date===today()?"is-today":""}"><div><strong>${label}</strong><br><small>${pretty(date)}</small></div><div><strong>${title}</strong><p>${note}</p></div><div class="day-action">${action}</div></li>`;
   });
   const observed = plan.latestRun;
   const latest = observed ? card("Latest logged run",`<p>${pretty(observed.date)} · ${esc(observed.km)} km${observed.pace?" · "+esc(observed.pace)+"/km":""}${observed.hr?" · "+esc(observed.hr)+" bpm":""} · ${esc(observed.effort)} effort</p>`) : "";
-  return flag(plan)+`<div class="two">`+card("Training schedule",`<ol class="schedule-list">${rows.join("")}</ol>`)+
+  return todayCard+flag(plan)+`<div class="two">`+card("Training schedule",`<ol class="schedule-list">${rows.join("")}</ol>`)+
     "<aside>"+latest+card("Road and hills",`<ul class="list"><li>Build on rolling paved roads before adding sustained climbs similar to Kimadi Road.</li><li>Keep effort steady uphill and practice purposeful walking on steeper grades.</li><li>Ease into descents with short, controlled steps. Keep downhill work light when sore.</li><li>Use either Tuesday intervals or short uphill reps when recovered. If Sunday is hilly, keep Saturday easy.</li></ul><a href="https://www.thrillzone.in/dehradun-ultra-run.html">Thrill Zone race page</a>`)+"</aside></div>";
 }
 function summaryView(current) {
-  const rows = current.rows.map(row=>[pretty(row.date),`<strong>${types[row.type]}</strong><br><small>${esc(row.notes)}</small>`,row.km?`${esc(row.km)} km`:"—",row.pace?`${esc(row.pace)}/km`:"—",row.hr?`${esc(row.hr)} bpm`:"—",`${esc(row.effort)} · ${esc(row.symptom)} · ${esc(row.recovery)}`,`<button class="quiet" data-action="edit" data-id="${esc(row.id)}">Edit</button>`]);
-  return card("Completed sessions",rows.length?table(["Date","Workout","Distance","Pace","Avg HR","Effort · Symptoms · Recovery",""],rows):'<p class="muted">Log a workout to start this week’s summary.</p>')+
+  const sessions = current.rows.map(row=>{
+    const stats = [row.km?`${esc(row.km)} km`:"",row.pace?`${esc(row.pace)} /km`:"",row.hr?`${esc(row.hr)} bpm`:""].filter(Boolean);
+    const signals = [row.effort,row.symptom,row.recovery].filter(value=>value&&value!=="Unknown");
+    return `<li class="workout-row"><div><small>${pretty(row.date)}</small><h4>${types[row.type]}</h4>${stats.length?`<p class="workout-stats">${stats.join(" · ")}</p>`:""}${signals.length?`<p class="muted">${signals.map(esc).join(" · ")}</p>`:""}${row.notes?`<p class="workout-notes">${esc(row.notes)}</p>`:""}</div><button class="quiet" data-action="edit" data-id="${esc(row.id)}" aria-label="Edit ${types[row.type]} on ${pretty(row.date)}">Edit</button></li>`;
+  });
+  return card("Completed sessions",sessions.length?`<ul class="workout-list">${sessions.join("")}</ul>`:'<p class="muted">Nothing logged for this week yet.</p>')+
     card("Weekly check-in",`<p>${esc(current.info.readiness)||"No readiness update for this week."}</p><p class="muted">${current.info.mileage!==undefined&&current.info.mileage!==""?"Mileage uses your manual weekly total.":"Mileage is calculated from logged workouts."}</p><div class="actions"><button data-action="check">Edit weekly check-in</button></div>`);
+}
+function weeklyTrend() {
+  const currentWeek = monday(today());
+  const weeks = Array.from({length:8},(_,index)=>add(currentWeek,(index-7)*7));
+  const entries = weeks.map(date=>{
+    const result = summary(date);
+    const reported = result.rows.some(row=>n(row.km)>0)||Boolean(result.info.mileage);
+    return {date,km:result.volume,reported};
+  });
+  const scale = Math.max(1,...entries.map(row=>row.km));
+  const rows = entries.map(row=>`<li><span>${pretty(row.date)}${row.date===currentWeek?" · current":""}</span><div class="bar" aria-hidden="true"><span style="width:${100*row.km/scale}%"></span></div><strong>${row.reported?`${row.km} km`:"—"}</strong></li>`);
+  return card("Weekly mileage",entries.some(row=>row.reported)
+    ? `<p class="muted">Last 8 weeks · dashes indicate no mileage reported.</p><ul class="trend-list">${rows.join("")}</ul>`
+    : '<p class="muted">Log a run or enter a weekly total to start your mileage trend.</p>');
 }
 function longView() {
   const workouts = sorted(data.workouts.filter(row=>row.type===5&&n(row.km)>0));
-  const manual = Object.entries(data.weeks).filter(([,item])=>n(item.long)>0).map(([date,item])=>({date,km:item.long,source:"Weekly check-in"}));
+  const manual = Object.entries(data.weeks)
+    .filter(([date,item])=>n(item.long)>0&&!workouts.some(row=>monday(row.date)===date&&n(row.km)===n(item.long)))
+    .map(([date,item])=>({date:item.date||date,km:item.long,source:"Weekly check-in"}));
   const rows = sorted([...workouts,...manual]);
   const max = Math.max(1,...rows.map(row=>n(row.km)));
-  return card("Long-run progression",rows.length?table(["Date","Distance","Moving pace","Avg HR","Effort / source"],rows.map(row=>[pretty(row.date),`${esc(row.km)} km<div class="bar" aria-hidden="true"><span style="width:${100*n(row.km)/max}%"></span></div>`,esc(row.pace)||"—",esc(row.hr)||"—",esc(row.source||row.effort)])):'<p class="muted">Log a long run or enter a long-run distance in a weekly check-in.</p>')+
+  const overview = rows.length ? `<div class="grid progress-metrics">${metric("Latest long run",`${round(n(rows[0].km))} km`,pretty(rows[0].date))}${metric("Longest recorded",`${round(Math.max(...rows.map(row=>n(row.km))))} km`,"Across your training log")}</div>` : "";
+  return overview+weeklyTrend()+card("Long-run history",rows.length?table(["Date","Distance","Moving pace","Avg HR","Effort / source"],rows.map(row=>[pretty(row.date),`${esc(row.km)} km<div class="bar" aria-hidden="true"><span style="width:${100*n(row.km)/max}%"></span></div>`,esc(row.pace)||"—",esc(row.hr)||"—",esc(row.source||row.effort)])):'<p class="muted">Log a long run or enter a long-run distance in a weekly check-in.</p>')+
   card("What to record",'<p>Note time on feet, climb and descent effort, walk breaks, fuel tolerance and how you feel the next day.</p>');
 }
 function recoveryView(plan) {
@@ -192,8 +218,8 @@ const note = (name,label,value)=>`<label class="wide">${label}<textarea name="${
 const numeric = (min,max,step=1)=>`type="number" min="${min}" max="${max}" step="${step}"`;
 const paceInput = 'pattern="[0-9]{1,2}:[0-5][0-9]" placeholder="MM:SS"';
 const symptoms = item=>select("symptom","Symptoms",symptomValues,item.symptom)+select("recovery","Recovery",recoveryValues,item.recovery);
-function form(title, fields, submit, extra="") {
-  $("editor").innerHTML = `<h2 id="editorTitle">${title}</h2><div class="fields">${fields}</div><div class="actions"><button type="submit">Save</button><button type="button" data-action="close" class="quiet">Cancel</button>${extra}</div>`;
+function form(title, fields, submit, extra="", saveLabel="Save") {
+  $("editor").innerHTML = `<h2 id="editorTitle">${title}</h2><div class="fields">${fields}</div><div class="actions"><button type="submit">${saveLabel}</button><button type="button" data-action="close" class="quiet">Cancel</button>${extra}</div>`;
   $("editor").onsubmit = event => {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
@@ -210,10 +236,9 @@ function workout(existing, date, type) {
     field("date","Date",item.date,`type="date" required max="${today()}"`)+
     select("type","Session",types.map((name,i)=>[i,name]),item.type)+
     field("km","Distance (km)",item.km,numeric(0,200,.01))+
-    field("pace","Moving pace (min/km)",item.pace,paceInput)+
-    field("hr","Average heart rate (bpm)",item.hr,numeric(30,250))+
-    select("effort","Effort",effortValues,item.effort)+symptoms(item)+
-    note("notes","Workout details, strength exercises, hills or pain location",item.notes),
+    select("effort","Effort",effortValues,item.effort)+
+    symptoms(item)+
+    `<details class="wide workout-extra" ${item.pace||item.hr||item.notes?"open":""}><summary>Optional pace, heart rate and notes</summary><div class="fields">${field("pace","Moving pace (min/km)",item.pace,paceInput)+field("hr","Average heart rate (bpm)",item.hr,numeric(30,250))+note("notes","Workout details or symptom notes",item.notes)}</div></details>`,
     values=>{
       if(values.pace&&!paceSeconds(values.pace)) { $("editor").elements.pace.focus(); alert("Enter a pace greater than 0:00."); return false; }
       const row = {...values,type:n(values.type),id:existing?.id||crypto.randomUUID()};
@@ -221,7 +246,7 @@ function workout(existing, date, type) {
       data.workouts.push(row);
       week = monday(row.date);
       if(location.hash!=="#log") location.hash = "log";
-    },existing?`<button type="button" class="quiet danger" data-action="delete" data-id="${esc(item.id)}">Delete workout</button>`:"");
+    },existing?`<button type="button" class="quiet danger" data-action="delete" data-id="${esc(item.id)}">Delete workout</button>`:"","Save workout");
 }
 function checkIn() {
   const item = data.weeks[week]||{};
