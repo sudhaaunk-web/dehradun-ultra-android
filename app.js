@@ -7,7 +7,6 @@ const days = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sun
 const types = ["Rest","Intervals","Strength","Easy run","Threshold","Long run","Race"];
 const defaults = [0,1,2,3,0,4,5];
 const screens = [
-  {path:"plan",label:"Plan",title:"Weekly plan"},
   {path:"log",label:"Log",title:"Workout log"},
   {path:"progress",label:"Progress",title:"Training progress"},
   {path:"recovery",label:"Recovery",title:"Recovery"},
@@ -39,7 +38,6 @@ const clock = value => {
   const minutes = Math.round(Math.abs(value));
   return `${Math.floor(minutes/60)}h ${String(minutes%60).padStart(2,"0")}m`;
 };
-const raceWeek = monday(race);
 let week = monday(today());
 const currentScreen = () => Math.max(0,screens.findIndex(screen=>"#"+screen.path===location.hash));
 let tab = currentScreen();
@@ -72,7 +70,6 @@ function assessment(date) {
   const taper = daysTo<=20 && daysTo>=0;
   if (pain?.symptom==="Pain") return {mode:"Pause running", reason:"Your latest symptom report records pain. Pause running and loaded strength. Seek assessment for severe, persistent or worsening symptoms.",halt:true};
   const stale = !pain||!recovery||diff(boundary,pain.date)>10||diff(boundary,recovery.date)>10;
-  const latestRun = records.find(row=>n(row.km)>0);
   const hardLong = recentLong?.effort==="Hard" && diff(boundary,recentLong.date)<=14;
   const reduced = pain?.symptom==="Sore"||recovery?.recovery==="Poor"||hardLong;
   const fresh = !stale&&!reduced&&recovery?.recovery==="Good";
@@ -87,8 +84,7 @@ function assessment(date) {
     volume:trusted?round(baseline.volume*factor):null,
     long:trusted&&long&&baseline.long===long.long?round(Math.min(long.long,baseline.volume)*factor):null,
     easy:!fresh||reduced||!trusted||taper,
-    strength:fresh&&trusted&&!taper,
-    latestRun
+    strength:fresh&&trusted&&!taper
   };
 }
 function metric(label,value,sub) {
@@ -99,33 +95,25 @@ const flag = plan=>`<section class="card flag ${plan.easy||plan.halt?"caution":"
 function table(head,rows) {
   return `<div class="table"><table><thead><tr>${head.map(h=>`<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.map(cells=>`<tr>${cells.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
-function planView(current,plan) {
+function todayWorkout(current,plan) {
+  const date=today();
+  if(monday(date)!==week) return "";
+  const i=diff(date,week);
   const descriptions = ["Rest and recover.","Warm up, then run 4 × 2 min at controlled effort with easy jog recoveries. Cool down.","Strength A · controlled split squat or reverse lunge, hinge, calf raises and core.","Conversational effort. Use a flatter road if your legs feel heavy.","Warm up, then run 2 × 8 min at comfortably hard effort with 3 min easy. Cool down.","Easy time on feet. Rehearse fueling and walking steep climbs.","50 km on Kimadi Road."];
-  let todayCard = "";
-  const rows = days.map((label,i)=>{
-    const date = add(week,i);
-    const scheduled = date===race&& !plan.halt ? 6 : data.schedule[i];
-    let title = types[scheduled];
-    let note = descriptions[scheduled];
-    if(date>race) { title="Recovery"; note="Review race recovery before resuming training."; }
-    else if(plan.halt) { title="Rest"; note="Running and loaded strength paused."; }
-    else if(plan.easy&&[1,4].includes(scheduled)) { title="Easy run or rest"; note="Keep it short and conversational if comfortable."; }
-    else if(scheduled===2&&!plan.strength) { title="Rest or light mobility"; note="Leave loaded strength out this week."; }
-    else if(scheduled===5) { note = plan.long===null?"Set a comfortable distance after logging a recent long run.":`Up to ${plan.long} km if recovered. ${note}`; }
-    if(data.second===String(i)&&plan.strength&&scheduled===3&&data.schedule.filter(type=>type===2).length<2&&date<race) note += " Optional Strength B · light step-ups, calf raises and core if recovered.";
-    const logged = current.rows.filter(row=>row.date===date);
-    const disabled = date>today()?"disabled":"";
-    const action = logged.length?`${logged.length} logged <button class="quiet" data-action="log" data-date="${date}" data-type="${scheduled}">Add</button>`:`<button class="quiet" data-action="log" data-date="${date}" data-type="${scheduled}" ${disabled}>Log</button>`;
-    if(date===today()) {
-      const label = logged.length ? "Log another workout" : "Log today's workout";
-      todayCard = `<section class="card today-card"><small>Today · ${pretty(date)}</small><h2>${title}</h2><p>${note}</p><div class="actions"><button data-action="log" data-date="${date}" data-type="${scheduled}">${label}</button>${logged.length?`<small>${logged.length} logged today</small>`:""}</div></section>`;
-    }
-    return `<li class="schedule-day ${date===today()?"is-today":""}"><div><strong>${label}</strong><br><small>${pretty(date)}</small></div><div><strong>${title}</strong><p>${note}</p></div><div class="day-action">${action}</div></li>`;
-  });
-  const observed = plan.latestRun;
-  const latest = observed ? card("Latest logged run",`<p>${pretty(observed.date)} · ${esc(observed.km)} km${observed.pace?" · "+esc(observed.pace)+"/km":""}${observed.hr?" · "+esc(observed.hr)+" bpm":""} · ${esc(observed.effort)} effort</p>`) : "";
-  return todayCard+flag(plan)+`<div class="two">`+card("Training schedule",`<ol class="schedule-list">${rows.join("")}</ol>`)+
-    "<aside>"+latest+card("Road and hills",`<ul class="list"><li>Build on rolling paved roads before adding sustained climbs similar to Kimadi Road.</li><li>Keep effort steady uphill and practice purposeful walking on steeper grades.</li><li>Ease into descents with short, controlled steps. Keep downhill work light when sore.</li><li>Use either Tuesday intervals or short uphill reps when recovered. If Sunday is hilly, keep Saturday easy.</li></ul><a href="https://www.thrillzone.in/dehradun-ultra-run.html">Thrill Zone race page</a>`)+"</aside></div>";
+  const scheduled = date===race&& !plan.halt ? 6 : data.schedule[i];
+  let title = types[scheduled];
+  let note = descriptions[scheduled];
+  let sessionType = scheduled;
+  if(date>race) { sessionType=0; title="Recovery"; note="Review race recovery before resuming training."; }
+  else if(plan.halt) { sessionType=0; title="Rest"; note="Running and loaded strength paused."; }
+  else if(plan.easy&&[1,4].includes(scheduled)) { sessionType=3; title="Easy run or rest"; note="Keep it short and conversational if comfortable."; }
+  else if(scheduled===2&&!plan.strength) { sessionType=0; title="Rest or light mobility"; note="Leave loaded strength out this week."; }
+  else if(scheduled===5) { note = plan.long===null?"Set a comfortable distance after logging a recent long run.":`Up to ${plan.long} km if recovered. ${note}`; }
+  if(data.second===String(i)&&plan.strength&&scheduled===3&&data.schedule.filter(type=>type===2).length<2&&date<race) note += " Optional Strength B · light step-ups, calf raises and core if recovered.";
+
+  const logged=current.rows.filter(row=>row.date===date).length;
+  const label=logged?"Log another workout":"Log today's workout";
+  return `<section class="card today-card"><small>Today · ${pretty(date)}</small><h2>${title}</h2><p>${note}</p><div class="actions"><button data-action="log" data-date="${date}" data-type="${sessionType}">${label}</button>${logged?`<small>${logged} logged today</small>`:""}</div></section>`;
 }
 function summaryView(current) {
   const sessions = current.rows.map(row=>{
@@ -180,7 +168,7 @@ function chartGraphic(points,start,end,selected) {
   const distance=chartMetric.unit==="km";
   const rawStep=(distance?high:high-low)/4;
   const steps=distance?[1,2,5,10,20,25,50,100,200,500]:chartMetric.key==="pace"?[5,10,15,30,60,120,300,600,1800]:[5,10,15,20,30,50,100];
-  const step=steps.find(value=>value>=rawStep)||steps.at(-1);
+  const step=steps.find(value=>value>=rawStep&&Math.ceil(high/value)-Math.floor(Math.max(0,low)/value)<=4)||steps.at(-1);
   const floor=distance?0:Math.max(0,Math.min(Math.floor(low/step)*step,Math.ceil(high/step)*step-4*step));
   const top=18,bottom=174,left=42,right=340;
   const y=value=>bottom-(value-floor)/(step*4)*(bottom-top);
@@ -269,12 +257,12 @@ function render() {
   $("settings").hidden = screen.path!=="settings";
   const current = summary(week);
   const plan = assessment(week);
-  const weekControl = tab<2?`<div class="actions"><button class="quiet" data-action="prev">Previous week</button><label>Week of <input id="pick" type="date" value="${week}"></label><button class="quiet" data-action="next">Next week</button></div>`:"";
-  const actions = tab<2?`<div class="actions"><button class="quiet" data-action="check">Weekly check-in</button>${tab===0?'<button class="quiet" data-action="schedule">Edit schedule</button>':""}</div>`:"";
-  const header = `<div class="toolbar"><h1 id="screenTitle" tabindex="-1">${screen.title}${tab<2?` · ${pretty(week)}–${pretty(add(week,6))}`:""}</h1>${weekControl}${actions}</div>`;
+  const weekControl = tab===0?`<div class="actions"><button class="quiet" data-action="prev">Previous week</button><label>Week of <input id="pick" type="date" value="${week}"></label><button class="quiet" data-action="next">Next week</button></div>`:"";
+  const actions = tab===0?`<div class="actions"><button class="quiet" data-action="check">Weekly check-in</button></div>`:"";
+  const header = `<div class="toolbar"><h1 id="screenTitle" tabindex="-1">${screen.title}${tab===0?` · ${pretty(week)}–${pretty(add(week,6))}`:""}</h1>${weekControl}${actions}</div>`;
   const metrics = `<div class="grid">${metric("Weekly mileage",`${current.volume} km`,plan.halt?"Training paused":plan.volume===null?"Awaiting a recent baseline":`Suggested ceiling ${plan.volume} km`)}${metric("Long run",`${current.long} km`,"Farthest logged this week")}${metric("Strength",current.strength,"Sessions logged this week")}${metric("Race readiness",esc(current.info.rating||"Unrated"),"Weekly self-assessment")}</div>`;
-  const contents = [()=>planView(current,plan),()=>metrics+summaryView(current),longView,()=>recoveryView(assessment(monday(today()))),taperView,
-    ()=>card("Dehradun Ultra 50K",`<p>14 March 2027 · Kimadi Road, Dehradun</p><p>${diff(race,today())>0?diff(race,today())+" days to race":diff(race,today())===0?"Race day":"Race date has passed"}</p>`)+raceView(),
+  const contents = [()=>todayWorkout(current,plan)+metrics+summaryView(current),longView,()=>recoveryView(assessment(monday(today()))),taperView,
+    ()=>card("Dehradun Ultra 50K",`<p>14 March 2027 · Kimadi Road, Dehradun</p><p>${diff(race,today())>0?diff(race,today())+" days to race":diff(race,today())===0?"Race day":"Race date has passed"}</p>`)+raceView()+card("Road and hills",`<ul class="list"><li>Build on rolling paved roads before adding sustained climbs similar to Kimadi Road.</li><li>Keep effort steady uphill and practice purposeful walking on steeper grades.</li><li>Ease into descents with short, controlled steps. Keep downhill work light when sore.</li><li>Use either Tuesday intervals or short uphill reps when recovered. If Sunday is hilly, keep Saturday easy.</li></ul><a href="https://www.thrillzone.in/dehradun-ultra-run.html">Thrill Zone race page</a>`),
     ()=>""];
   $("view").innerHTML = header+contents[tab]();
 }
@@ -437,7 +425,6 @@ $("import").onchange = async event=>{
   } finally { input.value=""; }
 };
 const tabIcons = [
-  '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4m8-4v4M4 10h16"/>',
   '<path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M8 12h8m-8 4h8"/>',
   '<path d="M4 4v16h16M7 15l4-5 4 3 5-7"/>',
   '<path d="M12 20S3 15 3 8.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 9 1.5C21 15 12 20 12 20Z"/><path d="M6 12h3l2-3 2 5 2-2h3"/>',
