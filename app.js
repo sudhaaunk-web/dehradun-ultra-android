@@ -313,8 +313,17 @@ $("import").onchange = async event=>{
     $("backupStatus").textContent="Could not import this file. Choose a tracker backup.";
   } finally { input.value=""; }
 };
-$("tabs").innerHTML = screens.filter(screen=>screen.label)
-  .map(screen=>`<a href="#${screen.path}">${screen.label}</a>`).join("");
+const tabIcons = [
+  '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4m8-4v4M4 10h16"/>',
+  '<path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M8 12h8m-8 4h8"/>',
+  '<path d="M4 4v16h16M7 15l4-5 4 3 5-7"/>',
+  '<path d="M12 20S3 15 3 8.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 9 1.5C21 15 12 20 12 20Z"/><path d="M6 12h3l2-3 2 5 2-2h3"/>',
+  '<path d="M5 4v16m5-13h10m-10 5h7m-7 5h4"/>',
+  '<path d="M5 21V4m0 0c5-4 9 4 15 0v11c-6 4-10-4-15 0"/>'
+];
+$("tabs").innerHTML = screens.filter(screen=>screen.label).map((screen,index)=>
+  `<a href="#${screen.path}"><span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${tabIcons[index]}</svg></span><span>${screen.label}</span></a>`
+).join("");
 window.addEventListener("hashchange",()=>{
   tab=currentScreen();
   render();
