@@ -136,29 +136,102 @@ function summaryView(current) {
   return card("Completed sessions",sessions.length?`<ul class="workout-list">${sessions.join("")}</ul>`:'<p class="muted">Nothing logged for this week yet.</p>')+
     card("Weekly check-in",`<p>${esc(current.info.readiness)||"No readiness update for this week."}</p><p class="muted">${current.info.mileage!==undefined&&current.info.mileage!==""?"Mileage uses your manual weekly total.":"Mileage is calculated from logged workouts."}</p><div class="actions"><button data-action="check">Edit weekly check-in</button></div>`);
 }
-function weeklyTrend() {
-  const currentWeek = monday(today());
-  const weeks = Array.from({length:8},(_,index)=>add(currentWeek,(index-7)*7));
-  const entries = weeks.map(date=>{
-    const result = summary(date);
-    const reported = result.rows.some(row=>n(row.km)>0)||Boolean(result.info.mileage);
-    return {date,km:result.volume,reported};
-  });
-  const scale = Math.max(1,...entries.map(row=>row.km));
-  const rows = entries.map(row=>`<li><span>${pretty(row.date)}${row.date===currentWeek?" · current":""}</span><div class="bar" aria-hidden="true"><span style="width:${100*row.km/scale}%"></span></div><strong>${row.reported?`${row.km} km`:"—"}</strong></li>`);
-  return card("Weekly mileage",entries.some(row=>row.reported)
-    ? `<p class="muted">Last 8 weeks · dashes indicate no mileage reported.</p><ul class="trend-list">${rows.join("")}</ul>`
-    : '<p class="muted">Log a run or enter a weekly total to start your mileage trend.</p>');
+const chartMetrics = [
+  {key:"mileage",label:"Mileage",title:"Weekly mileage",unit:"km"},
+  {key:"long",label:"Long runs",title:"Long-run distance",unit:"km"},
+  {key:"pace",label:"Pace",title:"Moving pace",unit:"/km"},
+  {key:"hr",label:"Heart rate",title:"Average heart rate",unit:"bpm"}
+];
+let chartMetric = chartMetrics[0];
+let chartWeeks = 8;
+let chartSelection = null;
+
+function chartValues(longRuns, start, end) {
+  if(chartMetric.key==="mileage") {
+    return Array.from({length:chartWeeks},(_,index)=>{
+      const date=add(start,index*7);
+      const item=summary(date);
+      const hasReportedMileage=item.info.mileage!==undefined&&item.info.mileage!=="";
+      const hasRun=item.rows.some(row=>n(row.km)>0);
+      return {date,value:hasReportedMileage||hasRun?item.volume:null,label:date===monday(end)?"Current week":"Week total"};
+    });
+  }
+  const isLong=chartMetric.key==="long";
+  const source=isLong?longRuns:data.workouts;
+  return source.filter(row=>row.date>=start&&row.date<=end&&(isLong||n(row.km)>0)).map(row=>({
+    date:row.date,
+    value:isLong?n(row.km):chartMetric.key==="pace"?paceSeconds(row.pace):n(row.hr),
+    label:row.source||types[row.type]
+  })).filter(point=>point.value>0).sort((a,b)=>a.date.localeCompare(b.date));
 }
-function longView() {
+
+function chartNumber(value) {
+  if(chartMetric.key!=="pace") return String(round(value));
+  const seconds=Math.round(value);
+  return `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,"0")}`;
+}
+function chartValue(value) {
+  return chartNumber(value)+(chartMetric.key==="pace"?"/km":" "+chartMetric.unit);
+}
+
+function chartGraphic(points,start,end,selected) {
+  const values=points.filter(point=>point.value!==null).map(point=>point.value);
+  const high=Math.max(...values), low=Math.min(...values);
+  const distance=chartMetric.unit==="km";
+  const rawStep=(distance?high:high-low)/4;
+  const steps=distance?[1,2,5,10,20,25,50,100,200,500]:chartMetric.key==="pace"?[5,10,15,30,60,120,300,600,1800]:[5,10,15,20,30,50,100];
+  const step=steps.find(value=>value>=rawStep)||steps.at(-1);
+  const floor=distance?0:Math.max(0,Math.min(Math.floor(low/step)*step,Math.ceil(high/step)*step-4*step));
+  const top=18,bottom=174,left=42,right=340;
+  const y=value=>bottom-(value-floor)/(step*4)*(bottom-top);
+  const x=date=>left+diff(date,start)/Math.max(1,diff(end,start))*(right-left);
+  const grid=Array.from({length:5},(_,i)=>{
+    const value=floor+i*step;
+    return `<line class="chart-grid" x1="${left}" y1="${y(value)}" x2="${right}" y2="${y(value)}"/><text x="${left-7}" y="${y(value)+4}" text-anchor="end">${chartNumber(value)}</text>`;
+  }).join("");
+  const dates=Array.from({length:4},(_,i)=>add(start,Math.round(diff(end,start)*i/3)));
+  const axis=dates.map((date,i)=>`<text x="${x(date)}" y="200" text-anchor="${i===0?"start":i===3?"end":"middle"}">${pretty(date)}</text>`).join("");
+  const line=points.map((point,i)=>point.value===null?"":`${i&&points[i-1].value!==null?"L":"M"} ${x(point.date)} ${y(point.value)}`).join(" ");
+  const dots=points.map((point,i)=>point.value===null?"":`<g data-chart-point="${i}"><circle class="chart-hit" cx="${x(point.date)}" cy="${y(point.value)}" r="12"/><circle class="chart-point${selected===i?" selected":""}" cx="${x(point.date)}" cy="${y(point.value)}" r="${selected===i?5:3.5}"/></g>`).join("");
+  return `<svg class="trend-chart" viewBox="0 0 360 208" aria-hidden="true">${grid}${axis}<line class="chart-guide" x1="${x(points[selected].date)}" x2="${x(points[selected].date)}" y1="${top}" y2="${bottom}"/><path class="chart-line" d="${line}"/>${dots}</svg>`;
+}
+
+function trendCard(longRuns) {
+  const end=today();
+  const start=add(monday(end),(1-chartWeeks)*7);
+  const points=chartValues(longRuns,start,end);
+  const available=points.map((point,index)=>point.value===null?null:index).filter(index=>index!==null);
+  const selected=available.includes(chartSelection)?chartSelection:available.at(-1);
+  const controls=`<div class="trend-controls"><div class="segments" role="group" aria-label="Chart metric">${chartMetrics.map(metric=>`<button type="button" data-chart-metric="${metric.key}" aria-pressed="${chartMetric===metric}">${metric.label}</button>`).join("")}</div><label class="range-select">Range<select id="chartRange">${[4,8,12].map(weeks=>`<option value="${weeks}" ${chartWeeks===weeks?"selected":""}>${weeks} weeks</option>`).join("")}</select></label></div>`;
+  const title=`<h2>${chartMetric.title}</h2>`;
+  if(selected===undefined) {
+    return `<section class="card trend-card">${controls}${title}<div class="chart-empty"><p>No ${chartMetric.label.toLowerCase()} recorded in this range.</p><small>Log a workout or choose another metric or date range.</small></div></section>`;
+  }
+  const point=points[selected];
+  const first=points[available[0]];
+  const latest=points[available.at(-1)];
+  const change=round(latest.value-first.value);
+  const changeLabel=available.length<2?"—":change===0?chartValue(0):`${change<0?"−":"+"}${chartValue(Math.abs(change))}`;
+  const options=available.map(index=>`<option value="${index}" ${index===selected?"selected":""}>${pretty(points[index].date)} · ${esc(points[index].label)} · ${chartValue(points[index].value)}</option>`).join("");
+  return `<section class="card trend-card">${controls}${title}<div class="chart-readout" aria-live="polite"><div><small>Selected · ${pretty(point.date)}</small><strong>${chartValue(point.value)}</strong></div><div><small>First recorded</small><strong>${chartValue(first.value)}</strong></div><div><small>Change to latest</small><strong>${changeLabel}</strong></div></div>
+    ${chartGraphic(points,start,end,selected)}
+    <label class="point-picker">Inspect a point<select id="chartPoint">${options}</select></label>
+    ${chartMetric.key==="mileage"?'<small class="chart-note">Unreported weeks appear as gaps. The current week is in progress.</small>':""}
+    </section>`;
+}
+
+function longRuns() {
   const workouts = sorted(data.workouts.filter(row=>row.type===5&&n(row.km)>0));
   const manual = Object.entries(data.weeks)
     .filter(([date,item])=>n(item.long)>0&&!workouts.some(row=>monday(row.date)===date&&n(row.km)===n(item.long)))
     .map(([date,item])=>({date:item.date||date,km:item.long,source:"Weekly check-in"}));
-  const rows = sorted([...workouts,...manual]);
+  return sorted([...workouts,...manual]);
+}
+function longView() {
+  const rows=longRuns();
   const max = Math.max(1,...rows.map(row=>n(row.km)));
   const overview = rows.length ? `<div class="grid progress-metrics">${metric("Latest long run",`${round(n(rows[0].km))} km`,pretty(rows[0].date))}${metric("Longest recorded",`${round(Math.max(...rows.map(row=>n(row.km))))} km`,"Across your training log")}</div>` : "";
-  return overview+weeklyTrend()+card("Long-run history",rows.length?table(["Date","Distance","Moving pace","Avg HR","Effort / source"],rows.map(row=>[pretty(row.date),`${esc(row.km)} km<div class="bar" aria-hidden="true"><span style="width:${100*n(row.km)/max}%"></span></div>`,esc(row.pace)||"—",esc(row.hr)||"—",esc(row.source||row.effort)])):'<p class="muted">Log a long run or enter a long-run distance in a weekly check-in.</p>')+
+  return `<div id="trendPanel">${trendCard(rows)}</div>`+overview+card("Long-run history",rows.length?table(["Date","Distance","Moving pace","Avg HR","Effort / source"],rows.map(row=>[pretty(row.date),`${esc(row.km)} km<div class="bar" aria-hidden="true"><span style="width:${100*n(row.km)/max}%"></span></div>`,esc(row.pace)||"—",esc(row.hr)||"—",esc(row.source||row.effort)])):'<p class="muted">Log a long run or enter a long-run distance in a weekly check-in.</p>')+
   card("What to record",'<p>Note time on feet, climb and descent effort, walk breaks, fuel tolerance and how you feel the next day.</p>');
 }
 function recoveryView(plan) {
@@ -299,8 +372,33 @@ document.addEventListener("click",event=>{
   }
 });
 $("log").onclick = ()=>workout(null,today(),data.schedule[diff(today(),monday(today()))]);
+function refreshChart(focusSelector) {
+  const panel=$("trendPanel");
+  panel.innerHTML=trendCard(longRuns());
+  if(focusSelector) panel.querySelector(focusSelector)?.focus({preventScroll:true});
+}
+$("view").addEventListener("click",event=>{
+  const metric=event.target.closest("[data-chart-metric]");
+  const point=event.target.closest("[data-chart-point]");
+  if(metric) {
+    chartMetric=chartMetrics.find(item=>item.key===metric.dataset.chartMetric);
+    chartSelection=null;
+    refreshChart(`[data-chart-metric="${chartMetric.key}"]`);
+  } else if(point) {
+    chartSelection=n(point.dataset.chartPoint);
+    refreshChart();
+  }
+});
 $("view").onchange = event=>{
   const input=event.target;
+  if(input.id==="chartRange") {
+    chartWeeks=n(input.value);
+    chartSelection=null;
+    refreshChart("#chartRange");
+  } else if(input.id==="chartPoint") {
+    chartSelection=n(input.value);
+    refreshChart("#chartPoint");
+  }
   if(input.id==="pick"&&input.value) { week=monday(input.value); render(); $("pick").focus(); }
   if(input.dataset.check!==undefined) {
     const index = n(input.dataset.check);
